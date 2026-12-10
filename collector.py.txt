@@ -1,0 +1,81 @@
+import os
+import requests
+from bs4 import BeautifulSoup
+from datetime import datetime
+import gspread
+from google.oauth2.service_account import Credentials
+
+# 1. 서점 검색용 타깃 키워드
+TARGETS_INVEST = {
+    "해커스실전": ["해커스", "투자자산운용사", "실전동형"],
+    "시대패스": ["PASSCODE", "투자자산운용사"],
+    "출제동형": ["출제동형", "투자자산운용사"],
+    "고시넷": ["고시넷", "투자자산운용사"],
+}
+
+TARGETS_AFPK = {
+    "해커스최종": ["해커스", "AFPK", "최종실전"],
+    "이패스최종": ["이패스", "AFPK", "최종실전"],
+    "해커스M1": ["해커스", "AFPK", "핵심문제집", "모듈1"],
+    "해커스M2": ["해커스", "AFPK", "핵심문제집", "모듈2"],
+}
+
+# 2. 예스24 크롤링 (투운사/AFPK)
+def get_yes24_rank(cat_no, targets):
+    url = f"https://www.yes24.com/product/category/bestseller?categoryNumber={cat_no}&pageSize=40"
+    res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"})
+    soup = BeautifulSoup(res.text, "html.parser")
+    items = soup.select(".itemUnit")
+    
+    ranks = {k: "-" for k in targets.keys()}
+    for idx, item in enumerate(items, 1):
+        title_el = item.select_one(".gd_name")
+        if not title_el: continue
+        title = title_el.text.strip()
+        for label, kws in targets.items():
+            if all(kw in title for kw in kws) and ranks[label] == "-":
+                ranks[label] = idx
+    return ranks
+
+# 3. 구글 시트에 누적 기록하기
+def run_backup():
+    # 보안 키 복원
+    with open("key.json", "w") as f:
+        f.write(os.environ["GCP_SERVICE_ACCOUNT_KEY"])
+        
+    scopes = ["https://www.googleapis.com/auth/spreadsheets"]
+    creds = Credentials.from_service_account_file("key.json", scopes=scopes)
+    client = gspread.authorize(creds)
+    
+    # 순위 파일 열기
+    sheet = client.open("금융교재_베스트셀러_순위_누적")
+    
+    # 오늘 날짜 주차 이름 생성
+    today_str = datetime.now().strftime("%m월 %d일 수집")
+    
+    # 투운사 수집 및 입력
+    invest_ranks = get_yes24_rank("001001015017015", TARGETS_INVEST)
+    ws_invest = sheet.worksheet("투운사_순위_누적")
+    # 교보문고는 웹 구조가 복잡하여 우선 임시 대기값('-') 처리 후 예스24 자동 수집 순으로 매핑
+    ws_invest.append_row([
+        today_str, "자동 수집 완료", 
+        "-", invest_ranks["해커스실전"], 
+        "-", invest_ranks["시대패스"], 
+        "-", invest_ranks["출제동형"], 
+        "-", invest_ranks["고시넷"]
+    ])
+    
+    # AFPK 수집 및 입력
+    afpk_ranks = get_yes24_rank("001001015017034", TARGETS_AFPK)
+    ws_afpk = sheet.worksheet("AFPK_순위_누적")
+    ws_afpk.append_row([
+        today_str, "자동 수집 완료", 
+        "-", afpk_ranks["해커스최종"], 
+        "-", afpk_ranks["이패스최종"], 
+        "-", afpk_ranks["해커스M1"], 
+        "-", afpk_ranks["해커스M2"]
+    ])
+    print("성공적으로 시트에 누적되었습니다!")
+
+if __name__ == "__main__":
+    run_backup()
