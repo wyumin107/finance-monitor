@@ -1,0 +1,27 @@
+name: Weekly Book Rank Collector
+
+on:
+  schedule:
+    # 매주 월요일 KST 오전 9:00 실행 (UTC 기준 일요일 24:00)
+    - cron: '0 0 * * 1'
+  workflow_dispatch: # 직접 실행하고 싶을 때 버튼을 활성화해 줍니다.
+
+jobs:
+  run-robot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 가져오기
+        uses: actions/checkout@v4
+
+      - name: 파이썬 설치
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: 필요한 도구 설치
+        run: pip install requests beautifulsoup4 gspread google-auth
+
+      - name: 프로그램 실행
+        env:
+          GCP_SERVICE_ACCOUNT_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
+        run: python collector.py
